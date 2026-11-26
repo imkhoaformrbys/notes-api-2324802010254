@@ -759,22 +759,25 @@ docs</code></pre>
         <tbody>
           <tr>
             <td><code>notes-api:alpine</code> (từ <code>node:22-alpine</code>)</td>
-            <td><strong>286 MB</strong></td>
+            <td><strong>286 MB</strong><br><span style="font-size: 0.9em; color: var(--text-muted);">(Content: 71,1 MB)</span></td>
             <td><strong>10</strong></td>
             <td><strong>0</strong></td>
-            <td>Tối giản triệt để; loại bỏ toàn bộ tiện ích hệ thống dư thừa (bash, curl, perl, gcc); chỉ duy trì BusyBox và <code>musl libc</code>; diện tích phơi nhiễm mã nguồn cực kỳ hẹp. <em>(Trivy v0.76, Alpine 3.24.4, 26/11/2026)</em></td>
+            <td>Tối giản triệt để; loại bỏ toàn bộ tiện ích hệ thống dư thừa (bash, curl, perl, gcc); chỉ duy trì BusyBox và <code>musl libc</code>; diện tích phơi nhiễm mã nguồn cực kỳ hẹp. <em>(Trivy v0.76, Alpine 3.24.4 – 19 gói OS, 26/11/2026)</em></td>
           </tr>
           <tr>
             <td><code>notes-api:full</code> (từ <code>node:22</code> Debian Bookworm)</td>
-            <td><strong>1.67 GB</strong></td>
-            <td><strong>469</strong></td>
+            <td><strong>1,67 GB</strong><br><span style="font-size: 0.9em; color: var(--text-muted);">(Content: 418 MB)</span></td>
+            <td><strong>479</strong></td>
             <td><strong>20</strong></td>
-            <td>Chứa hơn 413 gói phần mềm hệ thống tiêu chuẩn của Debian (glibc, systemd, openssl, python, apt...); mang theo nhiều lỗ hổng CVE tích tụ từ các gói tiện ích không phục vụ ứng dụng web. <em>(Trivy v0.76, Debian 12.15, 26/11/2026)</em></td>
+            <td>Chứa 413 gói phần mềm hệ thống tiêu chuẩn của Debian (glibc, systemd, openssl, python, apt...); mang theo 469 HIGH + 20 CRITICAL ở tầng OS và 10 HIGH ở tầng Node.js. <em>(Trivy v0.76, Debian 12.15, 26/11/2026)</em></td>
           </tr>
         </tbody>
       </table>
       <p>
-        Kết quả kiểm tra ở tầng mã nguồn ứng dụng Node.js: lệnh <code>npm audit --omit=dev</code> ghi nhận <strong>0 vulnerabilities</strong> trên toàn bộ cây phụ thuộc 122 gói sản phẩm.
+        <em>Ghi chú số liệu Trivy:</em> Số HIGH/CRITICAL của image Debian là tổng hai dòng <code>Total</code> do Trivy in ra: <code>489 (HIGH: 469, CRITICAL: 20)</code> cho gói hệ điều hành và <code>10 (HIGH: 10, CRITICAL: 0)</code> cho gói Node.js. Image Alpine chỉ có 10 HIGH ở gói Node.js (0 lỗ hổng OS). Kích thước lấy từ hai cột <code>DISK USAGE</code> và <code>CONTENT SIZE</code> của lệnh <code>docker images</code>.
+      </p>
+      <p>
+        Kết quả kiểm tra ở tầng mã nguồn ứng dụng Node.js: lệnh <code>npm audit --omit=dev</code> ghi nhận <strong>0 vulnerabilities</strong> trên toàn bộ cây phụ thuộc production.
       </p>
 
       <h3 id="sec4-4">4.4. Phân tích rủi ro cấu hình mạng Network Access 0.0.0.0/0 và biện pháp bù trừ</h3>
@@ -804,7 +807,7 @@ docs</code></pre>
             <td><strong>Biện pháp bù trừ đang áp dụng (Compensating Controls)</strong></td>
             <td>
               1. <em>Nguyên tắc đặc quyền tối thiểu (Least Privilege RBAC):</em> Người dùng cơ sở dữ liệu (<code>dangkhoaforhost_db_user</code>) được phân quyền nghiêm ngặt chỉ có vai trò <code>readWrite</code> trên phạm vi duy nhất cơ sở dữ liệu <code>notes</code>; không có quyền quản trị cụm (Cluster Admin), không thể tạo người dùng mới hoặc can thiệp vào các database hệ thống (<code>admin</code>, <code>config</code>, <code>local</code>).<br>
-              2. <em>Độ phức tạp mật khẩu cao (High-entropy Password):</em> Khóa truy cập là chuỗi ngẫu nhiên dài (16 ký tự bao gồm chữ hoa, chữ thường, số), vô hiệu hóa hoàn toàn các kỹ thuật tấn công từ điển thông thường.<br>
+              2. <em>Độ phức tạp mật khẩu cao (High-entropy Password):</em> Khóa truy cập là chuỗi ngẫu nhiên dài (20 ký tự bao gồm chữ hoa, chữ thường, số), vô hiệu hóa hoàn toàn các kỹ thuật tấn công từ điển thông thường.<br>
               3. <em>Mã hóa kênh truyền bắt buộc (Enforced TLS/SSL Encryption):</em> MongoDB Atlas áp đặt giao thức TLS 1.2/1.3 bắt buộc với chứng chỉ số hợp lệ cho toàn bộ luồng lưu lượng truyền tải, triệt tiêu nguy cơ bắt gói tin nghe lén (Sniffing) hoặc tấn công giả mạo trung gian (Man-in-the-Middle - MITM).<br>
               4. <em>Quản lý chuỗi bí mật ngoài mã nguồn:</em> Chuỗi kết nối được cô lập hoàn toàn trong biến môi trường bảo mật của Codespaces/Vercel, ngăn ngừa việc lộ lọt thông qua kho lưu trữ mã nguồn mở.
             </td>
