@@ -14,6 +14,7 @@ Báo cáo thực hành học phần **Điện toán Đám mây** — TDMU 2026�
 | Báo cáo — Bài 1 | https://imkhoaformrbys.github.io/notes-api-2324802010254/#lab1 |
 | Báo cáo — Bài 2 | https://imkhoaformrbys.github.io/notes-api-2324802010254/#lab2 |
 | Báo cáo — Bài 3 | https://imkhoaformrbys.github.io/notes-api-2324802010254/#lab3 |
+| Báo cáo — Bài 4 | https://imkhoaformrbys.github.io/notes-api-2324802010254/#lab4 |
 | Container image (GHCR) | https://github.com/users/imkhoaformrbys/packages/container/package/notes-api |
 | Kho mã nguồn | https://github.com/imkhoaformrbys/notes-api-2324802010254 |
 
@@ -29,5 +30,8 @@ Khởi tạo môi trường phát triển trên GitHub Codespaces, xây dựng A
 
 ### Bài 3 — Lưu trữ Phân tán: NoSQL và Lưu trữ Đối tượng
 Tích hợp MongoDB Atlas (Replica Set 3 nút, AWS Singapore) làm cơ sở dữ liệu NoSQL và Supabase Storage làm kho lưu trữ đối tượng. Xây dựng API CRUD đầy đủ có hỗ trợ tải tệp đính kèm. Đo hiệu quả chỉ mục B-tree trên bộ sưu tập 2.000 tài liệu: giảm số tài liệu duyệt từ 2.001 xuống 571 (hệ số 3,5×).
+
+### Bài 4 — Bảo mật Ứng dụng Đám mây
+Khóa API bằng ba lớp phòng thủ: quản lý bí mật qua Codespaces Secrets và Push Protection; xác thực JWT và kiểm soát truy cập theo chủ sở hữu (Owner-based Access Control), băm mật khẩu bcrypt, chống NoSQL injection, kiểm soát tần suất Rate Limiting và tiêu đề HTTP Helmet; quét lỗ hổng mã nguồn và container image (node:22-alpine vs node:22 full); đánh giá rủi ro cấu hình mạng Network Access 0.0.0.0/0 trên Atlas.
 
 ---

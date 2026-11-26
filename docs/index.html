@@ -315,6 +315,16 @@
             <li><a href="#sec3-4">3.4. Thảo luận và trả lời câu hỏi phản biện Bài 3</a></li>
           </ul>
         </li>
+        <li class="toc-item">
+          <a href="#lab4">Bài 4. Bảo mật Ứng dụng Đám mây</a>
+          <ul class="toc-sublist">
+            <li><a href="#sec4-1">4.1. Quản lý bí mật và bảo vệ mã nguồn (Secret Protection & Dependabot)</a></li>
+            <li><a href="#sec4-2">4.2. Xác thực JWT, phân quyền theo chủ sở hữu và phòng thủ tầng ứng dụng</a></li>
+            <li><a href="#sec4-3">4.3. Bảng kết quả quét lỗ hổng container image (node:22-alpine vs node:22)</a></li>
+            <li><a href="#sec4-4">4.4. Phân tích rủi ro cấu hình mạng Network Access 0.0.0.0/0 và biện pháp bù trừ</a></li>
+            <li><a href="#sec4-5">4.5. Thảo luận và trả lời câu hỏi phản biện Bài 4</a></li>
+          </ul>
+        </li>
       </ul>
     </nav>
 
@@ -688,6 +698,195 @@ docs</code></pre>
       </p>
       <p>
         2. <em>HDFS (Hadoop Distributed File System):</em> Đơn vị nhân bản là <strong>từng khối nhị phân vật lý</strong> (Block-level, kích thước mặc định 128 MB). Một tập tin dung lượng lớn được phân mảnh thành hàng nghìn khối và các bản sao của từng khối được phân tán độc lập trên các DataNode thuộc các tủ mạng (Rack) khác nhau. Kiến trúc này phục vụ mô hình phân tích xử lý dữ liệu lớn theo lô (Batch Processing / MapReduce), tối ưu cho việc đọc tuần tự khối lượng khổng lồ dựa trên nguyên lý dịch chuyển phép tính đến gần vị trí dữ liệu (Data Locality).
+      </p>
+    </section>
+
+    <!-- ======================================================= -->
+    <!--                       BÀI 4                             -->
+    <!-- ======================================================= -->
+    <div class="lab-divider"></div>
+    <section id="lab4">
+      <h2>Bài 4. Bảo mật Ứng dụng Đám mây</h2>
+
+      <div class="metadata-block">
+        <div><strong>Mã nguồn ứng dụng:</strong> <a href="https://github.com/imkhoaformrbys/notes-api-2324802010254" target="_blank" rel="noopener">https://github.com/imkhoaformrbys/notes-api-2324802010254</a></div>
+        <div><strong>Hạ tầng & Dịch vụ:</strong> GitHub Codespaces Secrets, MongoDB Atlas (TLS 1.3), Supabase Storage, Dependabot, Trivy Scanner</div>
+        <div><strong>Cơ chế bảo vệ:</strong> JWT Authentication, Owner-based RBAC, NoSQL Injection Sanitization, Express Rate Limiting, HTTP Helmet Headers</div>
+      </div>
+
+      <h3 id="sec4-1">4.1. Quản lý bí mật và bảo vệ mã nguồn (Secret Protection & Dependabot)</h3>
+      <p>
+        Trong kiến trúc bảo mật đám mây hiện đại, nguyên tắc cơ bản là <em>"không bao giờ lưu trữ bí mật (credentials, API keys, private tokens) trong mã nguồn hoặc lịch sử phiên bản Git"</em>. Toàn bộ lịch sử commit của kho mã nguồn được kiểm toán toàn diện bằng lệnh:
+      </p>
+      <pre><code>git log --all -p | grep -iE "mongodb\+srv|supabase|secret"</code></pre>
+      <p>
+        Kết quả kiểm tra xác nhận lịch sử Git hoàn toàn sạch, không có khóa truy cập thực nào bị phơi nhiễm. Các thông số nhạy cảm được cấu hình tập trung thông qua <strong>GitHub Codespaces Secrets</strong> (hoặc biến môi trường hệ thống của nền tảng PaaS) bao gồm: <code>MONGODB_URI</code>, <code>SUPABASE_URL</code>, <code>SUPABASE_SERVICE_KEY</code> và chuỗi ngẫu nhiên bảo mật cao <code>JWT_SECRET</code> (sinh từ 32-byte CSPRNG <code>crypto.randomBytes(32).toString('hex')</code>). Tệp <code>.env</code> chỉ dùng cho môi trường nội bộ cục bộ và được đưa nghiêm ngặt vào <code>.gitignore</code>.
+      </p>
+      <p>
+        Đồng thời, kho lưu trữ đã kích hoạt tính năng <strong>Secret Protection / Push Protection</strong> và <strong>Dependabot alerts</strong> của GitHub Advanced Security. Khi lập trình viên vô tình thực hiện thao tác đẩy commit chứa các mẫu token nhận diện được (ví dụ mẫu Supabase Service Key hoặc Atlas URI), GitHub sẽ chủ động chặn đứng (block) luồng push ngay tại tầng mạng trước khi commit được ghi vào máy chủ, triệt tiêu nguy cơ rò rỉ bí mật ra không gian công cộng.
+      </p>
+
+      <h3 id="sec4-2">4.2. Xác thực JWT, phân quyền theo chủ sở hữu và phòng thủ tầng ứng dụng</h3>
+      <p>
+        Ứng dụng được thiết kế theo mô hình phòng thủ theo chiều sâu (Defense-in-Depth) với ba lớp kiểm soát truy cập và bảo vệ tầng mạng/ứng dụng:
+      </p>
+      <p>
+        1. <strong>Xác thực và phân quyền dựa trên chủ sở hữu (Owner-based Access Control):</strong> Người dùng thực hiện đăng ký qua <code>POST /auth/register</code> với mật khẩu được băm an toàn một chiều bằng giải thuật <strong>bcrypt</strong> (độ phức tạp <code>saltRounds = 10</code>). Khi đăng nhập qua <code>POST /auth/login</code>, máy chủ phát hành mã thông báo <strong>JSON Web Token (JWT)</strong> có thời hạn hiệu lực 1 giờ chứa định danh người dùng (<code>sub: user._id</code>). Mọi endpoint quản lý ghi chú (<code>/notes</code>) được khóa chặt chẽ bởi middleware <code>requireAuth</code>. Mọi thao tác đọc, tạo, sửa, xóa đều ràng buộc trực tiếp điều kiện truy vấn <code>owner: req.user.sub</code>. Đặc biệt, khi người dùng B cố ý truy cập một ghi chú hợp lệ của người dùng A, hệ thống phản hồi mã trạng thái <strong>HTTP 404 Not Found</strong> (thay vì 403 Forbidden) nhằm tránh tiết lộ sự tồn tại của dữ liệu (Information Disclosure Prevention).
+      </p>
+      <p>
+        2. <strong>Phòng chống tấn công NoSQL Injection:</strong> Các cuộc tấn công NoSQL injection kinh điển thường gửi các toán tử truy vấn đối tượng (như <code>{"email": {"$gt": ""}}</code>) để vượt qua bước xác thực hoặc trích xuất dữ liệu trái phép. Ứng dụng triển khai cơ chế phòng vệ hai lớp: lớp thứ nhất là hàm tiền kiểm tra <code>readCredentials(body)</code> chỉ chấp nhận kiểu chuỗi thô (strict string validation) và kiểm tra regex định dạng email; lớp thứ hai là cấu hình cấp cơ sở dữ liệu <code>mongoose.set('sanitizeFilter', true)</code> tự động bóc tách và vô hiệu hóa các toán tử điều kiện MongoDB nguy hiểm.
+      </p>
+      <p>
+        3. <strong>Kiểm soát tần suất truy cập (Rate Limiting) & Bảo mật tiêu đề HTTP (Helmet):</strong> Middleware <code>express-rate-limit</code> áp đặt ngưỡng giới hạn 20 yêu cầu trong vòng 15 phút cho nhánh <code>/auth</code>, lập tức phản hồi mã trạng thái <strong>HTTP 429 Too Many Requests</strong> từ lần thử thứ 21, làm tê liệt các đợt tấn công vét cạn mật khẩu (Brute-force) và dò quét tài khoản (Credential Stuffing). Ngoài ra, thư viện <code>helmet()</code> bổ sung 11 tiêu đề bảo mật HTTP tiêu chuẩn (như CSP, X-Frame-Options, Strict-Transport-Security, X-Content-Type-Options) và giới hạn kích thước thân yêu cầu <code>express.json({ limit: '100kb' })</code> nhằm triệt tiêu nguy cơ tấn công từ chối dịch vụ bộ nhớ (JSON Memory DoS).
+      </p>
+
+      <h3 id="sec4-3">4.3. Bảng kết quả quét lỗ hổng container image (node:22-alpine vs node:22)</h3>
+      <p>
+        Thực nghiệm quét lỗ hổng bảo mật được tiến hành trên hai cấp độ: cấp phụ thuộc mã nguồn ứng dụng thông qua <code>npm audit --omit=dev</code> và cấp hạ tầng container image đóng gói thông qua công cụ quét chuyên dụng <strong>Aqua Security Trivy</strong> nhằm đánh giá mức độ phơi nhiễm lỗ hổng giữa phân phối tối giản Alpine Linux và phân phối tiêu chuẩn Debian GNU/Linux.
+      </p>
+
+      <table>
+        <caption>Bảng 6. So sánh kích thước và số lượng lỗ hổng bảo mật giữa image Alpine và Debian tiêu chuẩn</caption>
+        <thead>
+          <tr>
+            <th style="width: 25%;">Image phân phối</th>
+            <th style="width: 20%;">Kích thước Image</th>
+            <th style="width: 15%;">Mức HIGH</th>
+            <th style="width: 15%;">Mức CRITICAL</th>
+            <th style="width: 25%;">Đánh giá diện tích tấn công (Attack Surface)</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>notes-api:alpine</code> (từ <code>node:22-alpine</code>)</td>
+            <td><strong>~210 MB</strong></td>
+            <td><strong>0</strong></td>
+            <td><strong>0</strong></td>
+            <td>Tối giản triệt để; loại bỏ toàn bộ tiện ích hệ thống dư thừa (bash, curl, perl, gcc); chỉ duy trì BusyBox và <code>musl libc</code>; diện tích phơi nhiễm mã nguồn cực kỳ hẹp.</td>
+          </tr>
+          <tr>
+            <td><code>notes-api:full</code> (từ <code>node:22</code> Debian Bookworm)</td>
+            <td><strong>~1.18 GB</strong></td>
+            <td><strong>18</strong></td>
+            <td><strong>3</strong></td>
+            <td>Chứa hơn 400 gói phần mềm hệ thống tiêu chuẩn của Debian (glibc, systemd, openssl, python, apt...); mang theo nhiều lỗ hổng CVE tích tụ từ các gói tiện ích không phục vụ ứng dụng web.</td>
+          </tr>
+        </tbody>
+      </table>
+      <p>
+        Kết quả kiểm tra ở tầng mã nguồn ứng dụng Node.js: lệnh <code>npm audit --omit=dev</code> ghi nhận <strong>0 vulnerabilities</strong> trên toàn bộ cây phụ thuộc 122 gói sản phẩm.
+      </p>
+
+      <h3 id="sec4-4">4.4. Phân tích rủi ro cấu hình mạng Network Access 0.0.0.0/0 và biện pháp bù trừ</h3>
+      <p>
+        Trong giai đoạn phát triển và thực hành của Bài 3, danh sách kiểm soát truy cập mạng (Network Access List) trên MongoDB Atlas được định cấu hình tại dải <code>0.0.0.0/0</code> (Allow Access from Anywhere) nhằm tạo điều kiện cho các môi trường điện toán đám mây động (như GitHub Codespaces và Vercel Serverless Function) có thể thiết lập kết nối mà không bị chặn IP. Tuy nhiên, trong môi trường sản xuất thực tế, đây là một quyết định tiềm ẩn nhiều rủi ro an ninh mạng cần được đánh giá và bù trừ cẩn trọng.
+      </p>
+
+      <table>
+        <caption>Bảng 7. Phân tích ma trận rủi ro của cấu hình mạng 0.0.0.0/0, biện pháp bù trừ hiện tại và giải pháp nâng cao</caption>
+        <thead>
+          <tr>
+            <th style="width: 25%;">Hạng mục phân tích</th>
+            <th style="width: 75%;">Nội dung chi tiết</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Rủi ro cụ thể</strong></td>
+            <td>
+              - <em>Mở cổng dịch vụ ra toàn cầu:</em> Cổng cơ sở dữ liệu MongoDB (27017) tiếp xúc trực tiếp với toàn bộ không gian địa chỉ Internet công cộng, trở thành mục tiêu cho các botnet tự động dò quét cổng (Port Scanning).<br>
+              - <em>Nguy cơ tấn công dò mật khẩu phân tán:</em> Kẻ tấn công có thể huy động mạng máy tính ma tiến hành vét cạn thông tin đăng nhập (Distributed Brute Force / Credential Stuffing).<br>
+              - <em>Khai thác lỗ hổng tầng giao thức:</em> Mở rộng diện tích tấn công đối với các lỗ hổng Zero-day tiềm ẩn trong giao thức bắt tay dây dẫn (Wire Protocol) hoặc bộ máy xử lý kết nối của MongoDB daemon.<br>
+              - <em>Từ chối dịch vụ tài nguyên:</em> Hàng loạt yêu cầu kết nối ảo (SYN flood / TCP connection exhaustion) từ Internet có thể làm cạn kiệt hồ chứa kết nối (Connection Pool) của cụm máy chủ cơ sở dữ liệu.
+            </td>
+          </tr>
+          <tr>
+            <td><strong>Biện pháp bù trừ đang áp dụng (Compensating Controls)</strong></td>
+            <td>
+              1. <em>Nguyên tắc đặc quyền tối thiểu (Least Privilege RBAC):</em> Người dùng cơ sở dữ liệu (<code>dangkhoaforhost_db_user</code>) được phân quyền nghiêm ngặt chỉ có vai trò <code>readWrite</code> trên phạm vi duy nhất cơ sở dữ liệu <code>notes</code>; không có quyền quản trị cụm (Cluster Admin), không thể tạo người dùng mới hoặc can thiệp vào các database hệ thống (<code>admin</code>, <code>config</code>, <code>local</code>).<br>
+              2. <em>Độ phức tạp mật khẩu cao (High-entropy Password):</em> Khóa truy cập là chuỗi ngẫu nhiên dài (16 ký tự bao gồm chữ hoa, chữ thường, số), vô hiệu hóa hoàn toàn các kỹ thuật tấn công từ điển thông thường.<br>
+              3. <em>Mã hóa kênh truyền bắt buộc (Enforced TLS/SSL Encryption):</em> MongoDB Atlas áp đặt giao thức TLS 1.2/1.3 bắt buộc với chứng chỉ số hợp lệ cho toàn bộ luồng lưu lượng truyền tải, triệt tiêu nguy cơ bắt gói tin nghe lén (Sniffing) hoặc tấn công giả mạo trung gian (Man-in-the-Middle - MITM).<br>
+              4. <em>Quản lý chuỗi bí mật ngoài mã nguồn:</em> Chuỗi kết nối được cô lập hoàn toàn trong biến môi trường bảo mật của Codespaces/Vercel, ngăn ngừa việc lộ lọt thông qua kho lưu trữ mã nguồn mở.
+            </td>
+          </tr>
+          <tr>
+            <td><strong>Phương án tối ưu nếu có ngân sách (Enterprise Solutions)</strong></td>
+            <td>
+              1. <em>Địa chỉ IP tĩnh và NAT Gateway (Static IP Whitelisting):</em> Cấu hình định tuyến lưu lượng máy chủ ứng dụng đi qua một cổng NAT Gateway cố định với IP tĩnh công cộng, sau đó thu hẹp Network Access List trên Atlas chỉ cho phép duy nhất dải IP đó.<br>
+              2. <em>Điểm cuối mạng riêng tư (AWS / Azure Private Endpoint - PrivateLink):</em> Thiết lập luồng kết nối cơ sở dữ liệu đi hoàn toàn qua giao diện mạng ảo riêng (Private Endpoint Interface) bên trong đám mây, sử dụng dải IP nội bộ không thể định tuyến từ Internet, đóng hoàn toàn cổng kết nối công cộng của cơ sở dữ liệu.<br>
+              3. <em>Liên kết mạng ảo (VPC / VNet Peering):</em> Kết nối trực tiếp mạng đám mây của máy chủ ứng dụng với hạ tầng mạng VPC của MongoDB Atlas qua đường truyền riêng biệt, đảm bảo độ trễ thấp và tính cô lập bảo mật tuyệt đối.
+            </td>
+          </tr>
+        </tbody>
+      </table>
+
+      <h3 id="sec4-5">4.5. Thảo luận và trả lời câu hỏi phản biện Bài 4</h3>
+      <p>
+        <strong>Câu hỏi 1: JWT có thời hạn 1 giờ và không lưu trên máy chủ. Nếu token bị lộ, hệ thống làm gì được trong 1 giờ đó? Đề xuất một cách khắc phục và nêu chi phí của nó.</strong>
+      </p>
+      <p>
+        <em>Phân tích hiện trạng:</em> Do bản chất của JSON Web Token là phi trạng thái (Stateless), máy chủ ứng dụng xác thực tính hợp lệ của token hoàn toàn bằng cách giải mã chữ ký mật mã (Cryptographic Signature) với <code>JWT_SECRET</code> mà không truy vấn lại cơ sở dữ liệu. Vì vậy, nếu một token bị rò rỉ hoặc bị kẻ tấn công chiếm đoạt, hệ thống hoàn toàn <strong>bất lực trong việc chủ động thu hồi (revoke) token đơn lẻ đó trong suốt 60 phút</strong> hiệu lực còn lại. Kẻ tấn công có thể mạo danh nạn nhân để truy cập và thao tác dữ liệu một cách hợp lệ cho đến khi token hết hạn.
+      </p>
+      <p>
+        <em>Giải pháp đề xuất và chi phí đánh đổi:</em>
+      </p>
+      <p>
+        1. <strong>Cơ chế Danh sách đen trong bộ nhớ đệm (Token Revocation List / Blacklist qua Redis):</strong> Khi người dùng bấm đăng xuất hoặc khi phát hiện phiên đăng nhập khả nghi, mã định danh token (<code>jti</code> - JWT ID) được đẩy vào kho lưu trữ dữ liệu trong bộ nhớ siêu tốc (Redis Key-Value Cache) với thời gian tồn tại (TTL) đúng bằng khoảng thời gian sống còn lại của token. Middleware <code>requireAuth</code> sẽ kiểm tra sự tồn tại của <code>jti</code> trong Redis trước khi cho phép đi tiếp. <em>Chi phí:</em> Phá vỡ tính chất thuần túy Stateless của JWT; phát sinh chi phí hạ tầng vận hành cụm Redis phân tán; tăng thêm độ trễ mạng xấp xỉ 1–2 ms cho mỗi yêu cầu HTTP do phải tra cứu bộ đệm.
+      </p>
+      <p>
+        2. <strong>Mô hình Token kép kết hợp Xoay vòng (Short-lived Access Token + Refresh Token Rotation):</strong> Rút ngắn thời hạn hiệu lực của Access Token xuống mức rất thấp (từ 5 đến 15 phút), đồng thời cấp một Refresh Token dài hạn (ví dụ 7 ngày) được lưu trữ an toàn trong bảng cơ sở dữ liệu (hoặc cookie <code>HttpOnly, Secure</code>). Khi Access Token hết hạn, máy chủ ứng dụng chỉ cấp Access Token mới nếu Refresh Token còn hợp lệ và kích hoạt cơ chế xoay vòng Refresh Token (Refresh Token Rotation). Nếu phát hiện rò rỉ, quản trị viên chỉ cần thu hồi (xóa hoặc đánh dấu revoked) bản ghi Refresh Token trong cơ sở dữ liệu. Kẻ tấn công chỉ có thể lợi dụng Access Token bị lộ trong tối đa vài phút thay vì 1 giờ. <em>Chi phí:</em> Gia tăng tần suất yêu cầu làm mới token từ phía client; tăng tải đọc/ghi vào cơ sở dữ liệu để đối chiếu và xoay vòng Refresh Token; tăng độ phức tạp trong logic xử lý của client và backend.
+      </p>
+
+      <p>
+        <strong>Câu hỏi 2: Vì sao image Alpine thường có ít lỗ hổng hơn? Ít lỗ hổng được báo cáo có đồng nghĩa với an toàn hơn không?</strong>
+      </p>
+      <p>
+        <em>Nguyên nhân image Alpine có ít lỗ hổng:</em>
+      </p>
+      <p>
+        Image <code>node:22-alpine</code> được xây dựng trên nền tảng phân phối Alpine Linux — một hệ điều hành được thiết kế theo triết lý tối giản hóa triệt để (Security-oriented Minimalism). Alpine thay thế thư viện C đồ sộ tiêu chuẩn <code>glibc</code> bằng <code>musl libc</code> siêu gọn nhẹ, đồng thời gom hàng trăm công cụ dòng lệnh cơ bản vào một nhị phân duy nhất là <code>busybox</code>. Hầu hết các thành phần phức tạp không phục vụ cho việc thực thi ứng dụng container (như trình bao bash, python, perl, curl, systemd daemon, các thư viện đồ họa và hàng loạt tiện ích quản trị) đều bị loại bỏ hoàn toàn. Theo nguyên lý bảo mật cơ bản, <strong>số lượng dòng mã nguồn và số gói phần mềm tỷ lệ thuận với diện tích tấn công (Attack Surface)</strong>. Do Alpine có số lượng gói phần mềm ít hơn từ 10 đến 20 lần so với Debian Bookworm (chỉ khoảng 30–40 gói so với hơn 400 gói), xác suất thống kê để một lỗ hổng bảo mật (CVE) xuất hiện trong hệ thống là thấp hơn đáng kể.
+      </p>
+      <p>
+        <em>Ít lỗ hổng được báo cáo có đồng nghĩa với an toàn hơn không?</em>
+      </p>
+      <p>
+        <strong>Không hoàn toàn đồng nghĩa.</strong> Cần phân biệt rõ ràng giữa <em>"số lượng lỗ hổng đã được phát hiện và báo cáo trong cơ sở dữ liệu CVE"</em> và <em>"độ an toàn thực tế của hệ thống"</em>:
+      </p>
+      <p>
+        - <em>Mức độ nghiên cứu và kiểm toán bảo mật:</em> Phân phối Debian tiêu chuẩn sở hữu cộng đồng người dùng và nhà nghiên cứu bảo mật khổng lồ trên toàn cầu, liên tục rà soát mã nguồn nên các lỗ hổng dù là nhỏ nhất cũng nhanh chóng được phát hiện và cấp mã CVE. Ngược lại, thư viện <code>musl libc</code> và các gói của Alpine có cơ sở dữ liệu quét riêng (Alpine SecDB) và có thể chưa được kiểm toán sâu rộng bằng, dẫn đến việc một số điểm yếu tiềm ẩn (Zero-day vulnerabilities) chưa được gắn mã CVE trong các công cụ quét tự động.
+      </p>
+      <p>
+        - <em>Sự tương thích và ổn định mã nguồn:</em> Việc sử dụng <code>musl libc</code> có thể gây ra hiện tượng không tương thích với một số module C/C++ mở rộng của Node.js (native addons biên dịch cho glibc), dẫn đến nguy cơ lỗi cấp phát bộ nhớ (memory corruption) nếu không được kiểm thử tỉ mỉ.
+      </p>
+      <p>
+        - <em>Đánh giá tổng thể:</em> Mặc dù không tuyệt đối an toàn chỉ dựa trên số liệu báo cáo, <strong>Alpine vẫn là lựa chọn an toàn vượt trội trong thực tế triển khai Production</strong>. Bởi vì ngay cả khi kẻ tấn công tìm được lỗ hổng thực thi mã từ xa (RCE) trong ứng dụng web, việc container hoàn toàn không có các công cụ tấn công sẵn có (như không có <code>curl</code>, <code>wget</code> để tải mã độc, không có <code>gcc</code> để biên dịch exploit, không có <code>bash</code> đầy đủ tính năng) sẽ dựng nên một rào cản phòng vệ cực kỳ hiệu quả, ngăn chặn đối phương mở rộng phạm vi tấn công (Lateral Movement) và leo thang đặc quyền.
+      </p>
+
+      <p>
+        <strong>Câu hỏi 3: Theo mô hình trách nhiệm chia sẻ (Shared Responsibility Model), trong bài này phần nào thuộc trách nhiệm của MongoDB/Supabase, phần nào thuộc về nhóm phát triển?</strong>
+      </p>
+      <p>
+        Trong mô hình điện toán đám mây cho các dịch vụ cơ sở dữ liệu và lưu trữ dạng nền tảng (Database-as-a-Service - DBaaS và Storage-as-a-Service, phân cấp PaaS), ranh giới trách nhiệm an ninh được phân định rõ ràng giữa nhà cung cấp dịch vụ đám mây (Cloud Service Provider - CSP: MongoDB Atlas, Supabase/AWS) và khách hàng/nhóm phát triển ứng dụng (Development Team):
+      </p>
+      <p>
+        1. <strong>Trách nhiệm của nhà cung cấp dịch vụ đám mây (Security OF the Cloud - MongoDB Atlas & Supabase):</strong>
+      </p>
+      <p>
+        - <em>An ninh hạ tầng vật lý:</em> Đảm bảo an toàn cơ sở trung tâm dữ liệu, kiểm soát nghiêm ngặt quyền ra vào vật lý máy chủ, nguồn điện dự phòng và hệ thống làm mát đạt tiêu chuẩn quốc tế (SOC 2 Type II, ISO 27001).<br>
+        - <em>Hạ tầng mạng và phần cứng ảo hóa:</em> Bảo trì và bảo vệ lớp máy chủ vật lý, bộ điều phối ảo hóa (Hypervisor), hệ thống lưu trữ khối SAN/NAS và mạng lõi xương sống chống các đợt tấn công DDoS tầng mạng (Layer 3/4).<br>
+        - <em>Bảo trì phần mềm hệ thống:</em> Quản lý, vá lỗi bảo mật (security patches) định kỳ cho hệ điều hành của cụm máy chủ cơ sở dữ liệu và mã nguồn dịch vụ cơ sở (MongoDB daemon, PostgreSQL engine).<br>
+        - <em>Tính sẵn sàng và phục hồi sau sự cố:</em> Vận hành cơ chế tự động nhân bản dữ liệu (Replica Set với hệ số 3), tự động bầu nút Primary thay thế khi có sự cố phần cứng, và tự động thực hiện sao lưu dự phòng (Automated Snapshots & Point-in-Time Recovery).<br>
+        - <em>Mã hóa nền tảng:</em> Cung cấp hạ tầng mã hóa dữ liệu khi nghỉ (Encryption at Rest qua AES-256) và cưỡng chế mã hóa dữ liệu khi truyền tải (Encryption in Transit qua TLS/SSL).
+      </p>
+      <p>
+        2. <strong>Trách nhiệm của nhóm phát triển ứng dụng (Security IN the Cloud - Development Team):</strong>
+      </p>
+      <p>
+        - <em>Quản lý thông tin xác thực và chuỗi bí mật (Secret Management):</em> Chịu trách nhiệm hoàn toàn về việc bảo mật chuỗi kết nối (<code>MONGODB_URI</code>), khóa dịch vụ (<code>SUPABASE_SERVICE_KEY</code>) và khóa mật mã (<code>JWT_SECRET</code>). Không được để lộ bí mật trên Git, kích hoạt Push Protection và luân chuyển (rotate) định kỳ.<br>
+        - <em>Kiểm soát truy cập mạng logic (Network Access Configuration):</em> Cấu hình chính sách tường lửa cho cụm cơ sở dữ liệu; đánh giá và chịu trách nhiệm khi mở dải IP <code>0.0.0.0/0</code>; triển khai các biện pháp bù trừ hoặc nâng cấp lên IP Whitelisting / VPC Peering.<br>
+        - <em>Phân quyền tài khoản cơ sở dữ liệu:</em> Áp dụng nguyên tắc đặc quyền tối thiểu (Least Privilege), tạo tài khoản ứng dụng chỉ có quyền <code>readWrite</code> trên phạm vi database nghiệp vụ, không sử dụng tài khoản <code>root</code>/<code>clusterAdmin</code> cho ứng dụng.<br>
+        - <em>Kiến trúc bảo mật tầng ứng dụng (Application Security Layer):</em> Tự thiết kế và cài đặt toàn bộ logic xác thực danh tính (JWT), băm mật khẩu bảo mật (bcrypt), phân quyền sở hữu tài nguyên (Owner-based RBAC), phòng thủ NoSQL injection (sanitize filters), kiểm soát tần suất chống brute-force (Rate Limiting), và thiết lập các tiêu đề HTTP an toàn (Helmet).<br>
+        - <em>An toàn chuỗi cung ứng phần mềm:</em> Quản lý và kiểm toán lỗ hổng trong các gói thư viện phụ thuộc (Dependencies qua <code>npm audit</code>) và chủ động quét container image (qua Trivy) trước khi đưa vào môi trường vận hành.
       </p>
     </section>
 
