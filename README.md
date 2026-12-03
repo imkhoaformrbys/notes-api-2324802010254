@@ -16,6 +16,8 @@ Báo cáo thực hành học phần **Điện toán Đám mây** — TDMU 2026�
 | Báo cáo — Bài 3 | https://imkhoaformrbys.github.io/notes-api-2324802010254/#lab3 |
 | Báo cáo — Bài 4 | https://imkhoaformrbys.github.io/notes-api-2324802010254/#lab4 |
 | Báo cáo — Bài 5 | https://imkhoaformrbys.github.io/notes-api-2324802010254/#lab5 |
+| API Vercel (Bài 5) | https://notes-api-2324802010254.vercel.app |
+| GitHub Actions (CI) | https://github.com/imkhoaformrbys/notes-api-2324802010254/actions |
 | Container image (GHCR) | https://github.com/users/imkhoaformrbys/packages/container/package/notes-api |
 | Kho mã nguồn | https://github.com/imkhoaformrbys/notes-api-2324802010254 |
 

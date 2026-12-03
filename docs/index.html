@@ -924,7 +924,7 @@ docs</code></pre>
         4. Phản hồi HTTP có chứa tiêu đề bảo mật <code>x-content-type-options</code> do middleware <code>helmet</code> thiết lập.
       </p>
       <p>
-        Quy trình tích hợp liên tục (Continuous Integration) được khai báo tại <code>.github/workflows/ci.yml</code>, tự động kích hoạt trên sự kiện <code>push</code> nhánh <code>main</code> và <code>pull_request</code> với các bước: lấy mã nguồn (<code>actions/checkout@v4</code>), thiết lập Node.js 22 kèm bộ đệm npm, cài đặt sạch qua <code>npm ci</code>, chạy kiểm thử <code>npm test</code> và kiểm toán bảo mật mức nghiêm trọng qua <code>npm audit --omit=dev --audit-level=critical</code>. Quá trình thực nghiệm xác nhận cả hai trạng thái: pipeline báo đỏ (thất bại) khi cố ý làm sai một câu khẳng định <code>assert</code> và chuyển xanh (thành công) ngay khi khôi phục mã chuẩn.
+        Quy trình tích hợp liên tục (Continuous Integration) được khai báo tại <code>.github/workflows/ci.yml</code>, tự động kích hoạt trên sự kiện <code>push</code> nhánh <code>main</code> và <code>pull_request</code> với các bước: lấy mã nguồn (<code>actions/checkout@v4</code>), thiết lập Node.js 22 kèm bộ đệm npm, cài đặt sạch qua <code>npm ci</code>, chạy kiểm thử <code>npm test</code> và kiểm toán bảo mật mức nghiêm trọng qua <code>npm audit --omit=dev --audit-level=critical</code>. Quá trình thực nghiệm ghi nhận đầy đủ cả hai trạng thái tại tab <a href="https://github.com/imkhoaformrbys/notes-api-2324802010254/actions" target="_blank">GitHub Actions</a>: pipeline báo đỏ khi cố ý làm sai một câu khẳng định <code>assert</code> (commit <code>e679300</code>) và chuyển xanh mới nhất ngay khi khôi phục mã chuẩn (commit <code>7fb5641</code>, đạt 4/4 ca kiểm thử).
       </p>
 
       <h3 id="sec5-2">5.2. Triển khai PaaS/Serverless trên Vercel và đo độ trễ khởi động lạnh</h3>
@@ -932,11 +932,17 @@ docs</code></pre>
         Khác với máy chủ Node.js chạy liên tục qua <code>src/server.js</code>, nền tảng Serverless Functions của Vercel thực thi từng hàm theo yêu cầu HTTP (stateless invocation). Tệp điểm vào <code>api/index.js</code> tái sử dụng nguyên vẹn đối tượng <code>app</code> của Express và duy trì biến lời hứa kết nối <code>ready</code> ở phạm vi ngoài hàm xử lý nhằm tái sử dụng kết nối MongoDB Atlas giữa các lần gọi ấm (warm invocations), tránh làm cạn kiệt giới hạn 500 kết nối của cụm miễn phí Atlas M0. Tệp cấu hình <code>vercel.json</code> điều hướng toàn bộ đường dẫn về <code>/api</code> và ghim vùng thực thi tại Singapore (<code>sin1</code>) nhằm đồng bộ vị trí địa lý với cụm MongoDB Atlas và Supabase Storage.
       </p>
       <p>
-        Sau khi triển khai thành công với 4 biến môi trường bảo mật (<code>MONGODB_URI</code>, <code>SUPABASE_URL</code>, <code>SUPABASE_SERVICE_KEY</code>, <code>JWT_SECRET</code>), tiến hành đo độ trễ khởi động lạnh (Cold Start Latency) sau khoảng thời gian nghỉ 15 phút bằng vòng lặp 5 yêu cầu <code>curl</code> liên tiếp tới endpoint gốc <code>/</code>:
+        Ứng dụng được triển khai thành công tại địa chỉ <a href="https://notes-api-2324802010254.vercel.app" target="_blank"><code>https://notes-api-2324802010254.vercel.app</code></a> với 4 biến môi trường bảo mật (<code>MONGODB_URI</code>, <code>SUPABASE_URL</code>, <code>SUPABASE_SERVICE_KEY</code>, <code>JWT_SECRET</code>). Kiểm thử thực tế bằng kịch bản <code>npm run verify:lab5</code> xác nhận toàn bộ 8 bước (<code>GET /</code>, đăng ký, đăng nhập JWT, tạo/đọc/cập nhật ghi chú, tải tệp đính kèm lên Supabase Storage và xóa ghi chú) đều đạt 100%. Sau đó tiến hành đo độ trễ khởi động lạnh (Cold Start Latency) sau khoảng thời gian nghỉ 15 phút bằng vòng lặp 5 yêu cầu <code>curl</code> liên tiếp tới endpoint gốc <code>/</code>:
       </p>
-      <pre><code>for i in 1 2 3 4 5; do curl -s -o /dev/null -w "Lan $i: %{time_total}s\n" "$URL/"; done</code></pre>
+      <pre><code>for i in 1 2 3 4 5; do curl -s -o /dev/null -w "Lan $i: %{time_total}s\n" "$URL/"; done
+# Kết quả đo thực tế (03/12/2026):
+# Lan 1: 1.211909s  (Cold start)
+# Lan 2: 0.072483s  (Warm start)
+# Lan 3: 0.101614s  (Warm start)
+# Lan 4: 0.192680s  (Warm start)
+# Lan 5: 0.059545s  (Warm start)</code></pre>
       <p>
-        <em>Ghi chú thực nghiệm:</em> Lần gọi thứ nhất kích hoạt tiến trình khởi tạo container hàm mới (cold start) và thiết lập bắt tay TLS/kết nối tới MongoDB Atlas nên có độ trễ cao hơn rõ rệt so với trung bình 4 lần gọi ấm (warm start) kế tiếp. <em>(Số liệu đo thực tế được ghi nhận chi tiết trong Bảng 9 và báo cáo nộp).</em>
+        <em>Ghi chú thực nghiệm:</em> Lần gọi thứ nhất kích hoạt tiến trình khởi tạo container hàm mới (cold start) và thiết lập bắt tay TLS/kết nối tới MongoDB Atlas nên có độ trễ <strong>1,212 giây</strong>, cao hơn gấp <strong>11,4 lần</strong> so với trung bình 4 lần gọi ấm (warm start) kế tiếp là <strong>0,107 giây</strong> (lần 2–5).
       </p>
 
       <h3 id="sec5-3">5.3. Ma trận trách nhiệm chia sẻ và bảng đối sánh PaaS vs IaaS</h3>
@@ -1025,7 +1031,7 @@ docs</code></pre>
           </tr>
           <tr>
             <td><strong>Độ trễ lần gọi đầu / trung bình 4 lần sau (giây)</strong></td>
-            <td>Cập nhật theo kết quả đo thực tế bằng <code>curl</code> (lần 1 cold start cao hơn đáng kể so với trung bình 4 lần sau).</td>
+            <td><strong>1,212 giây / 0,107 giây</strong><br><span style="font-size: 0.9em; color: var(--text-muted);">(Lần 1: 1,2119s; Lần 2–5: 0,0725s, 0,1016s, 0,1927s, 0,0595s)</span></td>
             <td>Container chạy thường trực 24/7 nên không có cold start hàm serverless; độ trễ ổn định giữa các lần gọi (<em>tùy chọn nếu triển khai Azure</em>).</td>
           </tr>
           <tr>
@@ -1048,7 +1054,7 @@ docs</code></pre>
       <p>
         <em>Đề xuất:</em> Lựa chọn kiến trúc <strong>PaaS/Serverless (như Vercel) kết hợp DBaaS (MongoDB Atlas)</strong> thay vì thuê máy ảo IaaS chạy 24/7.<br>
         - <em>Về chi phí:</em> Cửa hàng chỉ có tải dồn vào khung giờ trưa và tối, còn phần lớn thời gian trong ngày và ban đêm gần như nhàn rỗi. Với mô hình Serverless (pay-per-use / gói Hobby 0 USD), chi phí lúc không có khách bằng 0, trong khi máy ảo IaaS vẫn tính tiền thuê theo giờ bất kể có truy cập hay không.<br>
-        - <em>Về độ trễ khởi động lạnh:</em> Chỉ yêu cầu đầu tiên sau khoảng nghỉ dài (ví dụ đầu giờ trưa hoặc đầu buổi tối) chịu độ trễ cold start khoảng ~1–2 giây; ngay sau đó hàm giữ trạng thái ấm (warm) và phục vụ toàn bộ khách trong khung giờ cao điểm với độ trễ chỉ vài trăm mili-giây — hoàn toàn chấp nhận được đối với ứng dụng quản lý bán hàng hoặc đặt món nhỏ.<br>
+        - <em>Về độ trễ khởi động lạnh:</em> Chỉ yêu cầu đầu tiên sau khoảng nghỉ dài (ví dụ đầu giờ trưa hoặc đầu buổi tối) chịu độ trễ cold start là <strong>1,212 giây</strong>; ngay sau đó hàm giữ trạng thái ấm (warm) và phục vụ toàn bộ khách trong khung giờ cao điểm với độ trễ trung bình chỉ <strong>0,107 giây</strong> (dao động 0,060–0,193 giây) — hoàn toàn chấp nhận được đối với ứng dụng quản lý bán hàng hoặc đặt món nhỏ.<br>
         - <em>Về công vận hành:</em> Cửa hàng nhỏ không có nhân sự IT chuyên trách. PaaS giải phóng hoàn toàn công việc vá lỗi hệ điều hành, cập nhật Node.js, cấu hình tường lửa Linux, chứng chỉ TLS hay tự động triển khai mỗi khi cập nhật tính năng.
       </p>
       <p>
