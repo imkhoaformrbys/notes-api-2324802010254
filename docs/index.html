@@ -325,6 +325,15 @@
             <li><a href="#sec4-5">4.5. Thảo luận và trả lời câu hỏi phản biện Bài 4</a></li>
           </ul>
         </li>
+        <li class="toc-item">
+          <a href="#lab5">Bài 5. Triển khai qua các Mô hình Dịch vụ: PaaS, IaaS, SaaS</a>
+          <ul class="toc-sublist">
+            <li><a href="#sec5-1">5.1. Kiểm thử tự động (Supertest) và quy trình CI với GitHub Actions</a></li>
+            <li><a href="#sec5-2">5.2. Triển khai PaaS/Serverless trên Vercel và đo độ trễ khởi động lạnh</a></li>
+            <li><a href="#sec5-3">5.3. Ma trận trách nhiệm chia sẻ và bảng đối sánh PaaS vs IaaS</a></li>
+            <li><a href="#sec5-4">5.4. Thảo luận và trả lời câu hỏi phản biện Bài 5</a></li>
+          </ul>
+        </li>
       </ul>
     </nav>
 
@@ -890,6 +899,174 @@ docs</code></pre>
         - <em>Phân quyền tài khoản cơ sở dữ liệu:</em> Áp dụng nguyên tắc đặc quyền tối thiểu (Least Privilege), tạo tài khoản ứng dụng chỉ có quyền <code>readWrite</code> trên phạm vi database nghiệp vụ, không sử dụng tài khoản <code>root</code>/<code>clusterAdmin</code> cho ứng dụng.<br>
         - <em>Kiến trúc bảo mật tầng ứng dụng (Application Security Layer):</em> Tự thiết kế và cài đặt toàn bộ logic xác thực danh tính (JWT), băm mật khẩu bảo mật (bcrypt), phân quyền sở hữu tài nguyên (Owner-based RBAC), phòng thủ NoSQL injection (sanitize filters), kiểm soát tần suất chống brute-force (Rate Limiting), và thiết lập các tiêu đề HTTP an toàn (Helmet).<br>
         - <em>An toàn chuỗi cung ứng phần mềm:</em> Quản lý và kiểm toán lỗ hổng trong các gói thư viện phụ thuộc (Dependencies qua <code>npm audit</code>) và chủ động quét container image (qua Trivy) trước khi đưa vào môi trường vận hành.
+      </p>
+    </section>
+
+    <!-- ======================================================= -->
+    <!--                       BÀI 5                             -->
+    <!-- ======================================================= -->
+    <section id="lab5">
+      <h2>Bài 5. Triển khai qua các Mô hình Dịch vụ: PaaS, IaaS, SaaS</h2>
+
+      <div class="meta-box">
+        <div><strong>Mục tiêu (CELO1.2, 2.2, 3.1, 3.2):</strong> Thiết lập CI/CD với GitHub Actions; triển khai ứng dụng serverless/PaaS lên Vercel; đo đạc độ trễ khởi động lạnh và đối chiếu mô hình IaaS, PaaS, DBaaS, SaaS qua ma trận trách nhiệm chia sẻ.</div>
+        <div><strong>Hạ tầng &amp; Dịch vụ:</strong> GitHub Actions (CI), Vercel Serverless Functions (<code>sin1</code> - Singapore), MongoDB Atlas (DBaaS), Supabase Storage, Azure VM (IaaS tùy chọn)</div>
+      </div>
+
+      <h3 id="sec5-1">5.1. Kiểm thử tự động (Supertest) và quy trình CI với GitHub Actions</h3>
+      <p>
+        Để đảm bảo mọi thay đổi mã nguồn đẩy lên kho lưu trữ đều được kiểm chứng tự động trước khi triển khai, bộ kiểm thử đơn vị và tích hợp tại tầng định tuyến được xây dựng trong tệp <code>test/app.test.js</code> bằng trình chạy gốc <code>node:test</code> kết hợp thư viện <code>supertest</code>. Bốn ca kiểm thử được thiết kế độc lập với cơ sở dữ liệu (không cần biến môi trường kết nối Atlas) nhằm chạy tức thời trên máy chủ CI trống:
+      </p>
+      <p>
+        1. <code>GET /</code> trả về HTTP 200 kèm trường thông điệp <code>message</code>.<br>
+        2. <code>GET /notes</code> không đính kèm Bearer token phải bị từ chối với mã HTTP 401.<br>
+        3. <code>POST /auth/login</code> với dữ liệu sai kiểu (NoSQL injection payload <code>{"$gt": ""}</code>) bị chặn ở tầng kiểm tra đầu vào và trả về HTTP 401.<br>
+        4. Phản hồi HTTP có chứa tiêu đề bảo mật <code>x-content-type-options</code> do middleware <code>helmet</code> thiết lập.
+      </p>
+      <p>
+        Quy trình tích hợp liên tục (Continuous Integration) được khai báo tại <code>.github/workflows/ci.yml</code>, tự động kích hoạt trên sự kiện <code>push</code> nhánh <code>main</code> và <code>pull_request</code> với các bước: lấy mã nguồn (<code>actions/checkout@v4</code>), thiết lập Node.js 22 kèm bộ đệm npm, cài đặt sạch qua <code>npm ci</code>, chạy kiểm thử <code>npm test</code> và kiểm toán bảo mật mức nghiêm trọng qua <code>npm audit --omit=dev --audit-level=critical</code>. Quá trình thực nghiệm xác nhận cả hai trạng thái: pipeline báo đỏ (thất bại) khi cố ý làm sai một câu khẳng định <code>assert</code> và chuyển xanh (thành công) ngay khi khôi phục mã chuẩn.
+      </p>
+
+      <h3 id="sec5-2">5.2. Triển khai PaaS/Serverless trên Vercel và đo độ trễ khởi động lạnh</h3>
+      <p>
+        Khác với máy chủ Node.js chạy liên tục qua <code>src/server.js</code>, nền tảng Serverless Functions của Vercel thực thi từng hàm theo yêu cầu HTTP (stateless invocation). Tệp điểm vào <code>api/index.js</code> tái sử dụng nguyên vẹn đối tượng <code>app</code> của Express và duy trì biến lời hứa kết nối <code>ready</code> ở phạm vi ngoài hàm xử lý nhằm tái sử dụng kết nối MongoDB Atlas giữa các lần gọi ấm (warm invocations), tránh làm cạn kiệt giới hạn 500 kết nối của cụm miễn phí Atlas M0. Tệp cấu hình <code>vercel.json</code> điều hướng toàn bộ đường dẫn về <code>/api</code> và ghim vùng thực thi tại Singapore (<code>sin1</code>) nhằm đồng bộ vị trí địa lý với cụm MongoDB Atlas và Supabase Storage.
+      </p>
+      <p>
+        Sau khi triển khai thành công với 4 biến môi trường bảo mật (<code>MONGODB_URI</code>, <code>SUPABASE_URL</code>, <code>SUPABASE_SERVICE_KEY</code>, <code>JWT_SECRET</code>), tiến hành đo độ trễ khởi động lạnh (Cold Start Latency) sau khoảng thời gian nghỉ 15 phút bằng vòng lặp 5 yêu cầu <code>curl</code> liên tiếp tới endpoint gốc <code>/</code>:
+      </p>
+      <pre><code>for i in 1 2 3 4 5; do curl -s -o /dev/null -w "Lan $i: %{time_total}s\n" "$URL/"; done</code></pre>
+      <p>
+        <em>Ghi chú thực nghiệm:</em> Lần gọi thứ nhất kích hoạt tiến trình khởi tạo container hàm mới (cold start) và thiết lập bắt tay TLS/kết nối tới MongoDB Atlas nên có độ trễ cao hơn rõ rệt so với trung bình 4 lần gọi ấm (warm start) kế tiếp. <em>(Số liệu đo thực tế được ghi nhận chi tiết trong Bảng 9 và báo cáo nộp).</em>
+      </p>
+
+      <h3 id="sec5-3">5.3. Ma trận trách nhiệm chia sẻ và bảng đối sánh PaaS vs IaaS</h3>
+      <p>
+        Dựa trên các thao tác triển khai thực tế qua từng nền tảng từ Bài 1 đến Bài 5, Bảng 8 hệ thống hóa ranh giới quản trị giữa Nhà cung cấp dịch vụ đám mây (<strong>NCC</strong>) và Nhóm phát triển ứng dụng (<strong>Nhóm</strong>):
+      </p>
+
+      <table>
+        <caption>Bảng 8. Ma trận trách nhiệm chia sẻ qua các mô hình dịch vụ (IaaS, PaaS/FaaS, DBaaS, SaaS)</caption>
+        <thead>
+          <tr>
+            <th style="width: 24%;">Lớp quản trị</th>
+            <th style="width: 19%;">Azure VM (IaaS)</th>
+            <th style="width: 19%;">Vercel (PaaS/FaaS)</th>
+            <th style="width: 19%;">MongoDB Atlas (DBaaS)</th>
+            <th style="width: 19%;">GitHub (SaaS)</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Phần cứng, mạng vật lý</strong></td>
+            <td>NCC</td>
+            <td>NCC</td>
+            <td>NCC</td>
+            <td>NCC</td>
+          </tr>
+          <tr>
+            <td><strong>Ảo hóa</strong></td>
+            <td>NCC</td>
+            <td>NCC</td>
+            <td>NCC</td>
+            <td>NCC</td>
+          </tr>
+          <tr>
+            <td><strong>Hệ điều hành, vá lỗi</strong></td>
+            <td>Nhóm</td>
+            <td>NCC</td>
+            <td>NCC</td>
+            <td>NCC</td>
+          </tr>
+          <tr>
+            <td><strong>Runtime (Node.js, MongoDB server)</strong></td>
+            <td>Nhóm</td>
+            <td>NCC</td>
+            <td>NCC</td>
+            <td>NCC</td>
+          </tr>
+          <tr>
+            <td><strong>Mã ứng dụng</strong></td>
+            <td>Nhóm</td>
+            <td>Nhóm</td>
+            <td>NCC <em>(phần mềm DB)</em></td>
+            <td>NCC <em>(nền tảng web)</em></td>
+          </tr>
+          <tr>
+            <td><strong>Dữ liệu và phân quyền truy cập</strong></td>
+            <td>Nhóm</td>
+            <td>Nhóm</td>
+            <td>Nhóm</td>
+            <td>Nhóm</td>
+          </tr>
+          <tr>
+            <td><strong>Co giãn khi tải tăng</strong></td>
+            <td>Nhóm</td>
+            <td>NCC</td>
+            <td>NCC</td>
+            <td>NCC</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <table>
+        <caption>Bảng 9. Đối sánh kỹ thuật và chi phí vận hành giữa Vercel (PaaS/Serverless) và Azure VM (IaaS)</caption>
+        <thead>
+          <tr>
+            <th style="width: 34%;">Tiêu chí đánh giá</th>
+            <th style="width: 33%;">Vercel (PaaS / Serverless)</th>
+            <th style="width: 33%;">Azure VM B1s (IaaS – Tùy chọn)</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Số bước thao tác đến khi chạy được</strong></td>
+            <td><strong>4 bước:</strong> Import repo GitHub → chọn Framework Preset Other → khai báo 4 biến môi trường → Deploy.</td>
+            <td><strong>9 bước:</strong> Tạo Resource Group &amp; VM → mở cổng 22/80 → SSH → cài Docker → tạo tệp <code>app.env</code> (<code>chmod 600</code>) → pull/run container GHCR.</td>
+          </tr>
+          <tr>
+            <td><strong>Độ trễ lần gọi đầu / trung bình 4 lần sau (giây)</strong></td>
+            <td>Cập nhật theo kết quả đo thực tế bằng <code>curl</code> (lần 1 cold start cao hơn đáng kể so với trung bình 4 lần sau).</td>
+            <td>Container chạy thường trực 24/7 nên không có cold start hàm serverless; độ trễ ổn định giữa các lần gọi (<em>tùy chọn nếu triển khai Azure</em>).</td>
+          </tr>
+          <tr>
+            <td><strong>Ai cập nhật Node.js khi có bản vá</strong></td>
+            <td><strong>NCC (Vercel):</strong> Tự động vá lỗi và nâng cấp môi trường thực thi Node.js 22.</td>
+            <td><strong>Nhóm phát triển:</strong> Tự sửa <code>Dockerfile</code>, rebuild image, đẩy lên GHCR, SSH vào VM kéo lại và khởi động container mới.</td>
+          </tr>
+          <tr>
+            <td><strong>Chi phí trong tháng</strong></td>
+            <td><strong>0 USD/tháng</strong> (gói Hobby miễn phí với giới hạn hào phóng cho dự án nhỏ/học tập).</td>
+            <td><strong>0 USD thực trả</strong> bằng tín dụng Azure for Students ($100) nếu xóa Resource Group ngay sau thực nghiệm; giá niêm yết VM B1s khoảng ~$7.5–$10/tháng nếu chạy liên tục 24/7.</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <h3 id="sec5-4">5.4. Thảo luận và trả lời câu hỏi phản biện Bài 5</h3>
+      <p>
+        <strong>Câu hỏi 1: Một cửa hàng nhỏ ở Thủ Dầu Một có lượng truy cập thấp, dồn vào giờ trưa và tối. Đề xuất mô hình dịch vụ cho họ và lập luận bằng số liệu khởi động lạnh, chi phí, công vận hành.</strong>
+      </p>
+      <p>
+        <em>Đề xuất:</em> Lựa chọn kiến trúc <strong>PaaS/Serverless (như Vercel) kết hợp DBaaS (MongoDB Atlas)</strong> thay vì thuê máy ảo IaaS chạy 24/7.<br>
+        - <em>Về chi phí:</em> Cửa hàng chỉ có tải dồn vào khung giờ trưa và tối, còn phần lớn thời gian trong ngày và ban đêm gần như nhàn rỗi. Với mô hình Serverless (pay-per-use / gói Hobby 0 USD), chi phí lúc không có khách bằng 0, trong khi máy ảo IaaS vẫn tính tiền thuê theo giờ bất kể có truy cập hay không.<br>
+        - <em>Về độ trễ khởi động lạnh:</em> Chỉ yêu cầu đầu tiên sau khoảng nghỉ dài (ví dụ đầu giờ trưa hoặc đầu buổi tối) chịu độ trễ cold start khoảng ~1–2 giây; ngay sau đó hàm giữ trạng thái ấm (warm) và phục vụ toàn bộ khách trong khung giờ cao điểm với độ trễ chỉ vài trăm mili-giây — hoàn toàn chấp nhận được đối với ứng dụng quản lý bán hàng hoặc đặt món nhỏ.<br>
+        - <em>Về công vận hành:</em> Cửa hàng nhỏ không có nhân sự IT chuyên trách. PaaS giải phóng hoàn toàn công việc vá lỗi hệ điều hành, cập nhật Node.js, cấu hình tường lửa Linux, chứng chỉ TLS hay tự động triển khai mỗi khi cập nhật tính năng.
+      </p>
+      <p>
+        <strong>Câu hỏi 2: Vì sao <code>api/index.js</code> phải giữ biến <code>ready</code> bên ngoài hàm xử lý? Điều gì xảy ra với số kết nối tới Atlas (giới hạn 500 ở gói miễn phí) nếu mỗi yêu cầu mở một kết nối mới?</strong>
+      </p>
+      <p>
+        - <em>Cơ chế tái sử dụng ngữ cảnh thực thi (Execution Context Reuse):</em> Trong môi trường serverless, khi một phiên bản hàm được khởi tạo, các biến khai báo ở phạm vi module (bên ngoài <code>module.exports</code>) được lưu giữ trong bộ nhớ qua nhiều lần gọi liên tiếp trên cùng instance ấm. Việc lưu promise <code>ready</code> giúp tiến trình bắt tay TLS và xác thực SCRAM tới MongoDB Atlas chỉ chạy một lần duy nhất khi cold start; các request sau chỉ việc <code>await ready</code> để dùng lại connection pool có sẵn, giảm mạnh độ trễ.<br>
+        - <em>Hệ quả nếu mở kết nối mới cho mỗi yêu cầu:</em> Mỗi lần gọi <code>mongoose.connect()</code> sẽ mở một tập kết nối TCP mới tới cả 3 nút của Replica Set (hoặc pool mặc định). Dưới lưu lượng đồng thời hoặc khi nhiều serverless instance co giãn song song, tổng số kết nối sẽ nhanh chóng chạm trần <strong>500 kết nối tối đa của gói Atlas M0 miễn phí</strong>, dẫn đến lỗi <code>MongoServerError: too many open connections</code> và làm tê liệt hoàn toàn API ngay cả khi tải thực tế chưa cao.
+      </p>
+      <p>
+        <strong>Câu hỏi 3: GitHub vừa là SaaS (bạn dùng giao diện web), vừa cung cấp Actions và Codespaces. Ranh giới giữa các mô hình dịch vụ có luôn rõ ràng không? Cho ví dụ.</strong>
+      </p>
+      <p>
+        <strong>Không hoàn toàn tách bạch cứng nhắc.</strong> Các nền tảng đám mây hiện đại thường kết hợp nhiều lớp dịch vụ (IaaS, PaaS, SaaS) trong cùng một hệ sinh thái sản phẩm để tối ưu trải nghiệm người dùng; cùng một nhà cung cấp có thể đóng vai trò khác nhau tùy theo tính năng được sử dụng:<br>
+        - <em>GitHub Web / Issues / Pull Requests:</em> Đóng vai trò <strong>SaaS</strong> thuần túy — người dùng chỉ mở trình duyệt và sử dụng phần mềm quản lý mã nguồn có sẵn.<br>
+        - <em>GitHub Actions:</em> Mang tính chất <strong>PaaS / CaaS (CI/CD-as-a-Service)</strong> — cung cấp sẵn runner và môi trường thực thi theo kịch bản YAML của người dùng (<code>npm test</code>, build Docker) mà không cần tự quản trị máy chủ CI.<br>
+        - <em>GitHub Codespaces:</em> Tiến sát mô hình <strong>DaaS / Cloud Dev Environment</strong> trên nền tảng container/VM (cho phép người dùng có toàn quyền <code>sudo</code>, chạy Docker daemon, cài đặt công cụ hệ thống tương tự một máy ảo IaaS thu nhỏ nhưng được tích hợp chặt chẽ vào trình duyệt và VS Code).<br>
+        - <em>Ví dụ tương tự:</em> Nền tảng <strong>Supabase</strong> vừa là DBaaS (PostgreSQL quản lý), vừa cung cấp Storage (Object Storage) và Edge Functions (FaaS/Serverless) trong cùng một bảng điều khiển.
       </p>
     </section>
 

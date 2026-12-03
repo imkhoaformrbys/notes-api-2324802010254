@@ -15,6 +15,7 @@ Báo cáo thực hành học phần **Điện toán Đám mây** — TDMU 2026�
 | Báo cáo — Bài 2 | https://imkhoaformrbys.github.io/notes-api-2324802010254/#lab2 |
 | Báo cáo — Bài 3 | https://imkhoaformrbys.github.io/notes-api-2324802010254/#lab3 |
 | Báo cáo — Bài 4 | https://imkhoaformrbys.github.io/notes-api-2324802010254/#lab4 |
+| Báo cáo — Bài 5 | https://imkhoaformrbys.github.io/notes-api-2324802010254/#lab5 |
 | Container image (GHCR) | https://github.com/users/imkhoaformrbys/packages/container/package/notes-api |
 | Kho mã nguồn | https://github.com/imkhoaformrbys/notes-api-2324802010254 |
 
@@ -33,5 +34,8 @@ Tích hợp MongoDB Atlas (Replica Set 3 nút, AWS Singapore) làm cơ sở dữ
 
 ### Bài 4 — Bảo mật Ứng dụng Đám mây
 Khóa API bằng ba lớp phòng thủ: quản lý bí mật qua Codespaces Secrets và Push Protection; xác thực JWT và kiểm soát truy cập theo chủ sở hữu (Owner-based Access Control), băm mật khẩu bcrypt, chống NoSQL injection, kiểm soát tần suất Rate Limiting và tiêu đề HTTP Helmet; quét lỗ hổng mã nguồn và container image (node:22-alpine vs node:22 full); đánh giá rủi ro cấu hình mạng Network Access 0.0.0.0/0 trên Atlas.
+
+### Bài 5 — Triển khai qua các Mô hình Dịch vụ: PaaS, IaaS, SaaS
+Thiết lập kiểm thử tự động không phụ thuộc DB với `node:test` và `supertest`, tích hợp quy trình CI trên GitHub Actions; triển khai ứng dụng lên nền tảng PaaS/Serverless Vercel (`api/index.js`, `vercel.json` vùng Singapore `sin1`) kết nối tái sử dụng tới MongoDB Atlas; đo độ trễ khởi động lạnh (cold start) và hoàn thiện ma trận trách nhiệm chia sẻ giữa IaaS, PaaS/FaaS, DBaaS và SaaS.
 
 ---
