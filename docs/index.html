@@ -334,6 +334,16 @@
             <li><a href="#sec5-4">5.4. Thảo luận và trả lời câu hỏi phản biện Bài 5</a></li>
           </ul>
         </li>
+        <li class="toc-item">
+          <a href="#lab6">Bài 6. Giám sát, chịu lỗi và đảm bảo chất lượng dịch vụ</a>
+          <ul class="toc-sublist">
+            <li><a href="#sec6-1">6.1. Health check phản ánh phụ thuộc, exponential backoff và graceful degradation</a></li>
+            <li><a href="#sec6-2">6.2. Thu thập số đo Prometheus và trực quan hóa trên Grafana</a></li>
+            <li><a href="#sec6-3">6.3. Kiểm thử tải với k6 và Báo cáo SLO</a></li>
+            <li><a href="#sec6-4">6.4. Giám sát bên ngoài (UptimeRobot) và diễn tập sự cố (MTTD / MTTR)</a></li>
+            <li><a href="#sec6-5">6.5. Thảo luận và trả lời câu hỏi phản biện Bài 6</a></li>
+          </ul>
+        </li>
       </ul>
     </nav>
 
@@ -1073,6 +1083,186 @@ docs</code></pre>
         - <em>GitHub Actions:</em> Mang tính chất <strong>PaaS / CaaS (CI/CD-as-a-Service)</strong> — cung cấp sẵn runner và môi trường thực thi theo kịch bản YAML của người dùng (<code>npm test</code>, build Docker) mà không cần tự quản trị máy chủ CI.<br>
         - <em>GitHub Codespaces:</em> Tiến sát mô hình <strong>DaaS / Cloud Dev Environment</strong> trên nền tảng container/VM (cho phép người dùng có toàn quyền <code>sudo</code>, chạy Docker daemon, cài đặt công cụ hệ thống tương tự một máy ảo IaaS thu nhỏ nhưng được tích hợp chặt chẽ vào trình duyệt và VS Code).<br>
         - <em>Ví dụ tương tự:</em> Nền tảng <strong>Supabase</strong> vừa là DBaaS (PostgreSQL quản lý), vừa cung cấp Storage (Object Storage) và Edge Functions (FaaS/Serverless) trong cùng một bảng điều khiển.
+      </p>
+    </section>
+
+    <div class="lab-divider"></div>
+
+    <!-- ======================================================= -->
+    <!--                       BÀI 6                             -->
+    <!-- ======================================================= -->
+    <section id="lab6">
+      <h2>Bài 6. Giám sát, chịu lỗi và đảm bảo chất lượng dịch vụ</h2>
+
+      <div class="metadata-block">
+        <div><strong>Mục tiêu (CELO2.1, 3.2, 5.1):</strong> Thiết kế health check phản ánh đúng trạng thái phụ thuộc; thu thập và trực quan hóa số đo theo 3 tín hiệu (lưu lượng, độ trễ, tỉ lệ lỗi); kiểm thử tải có ngưỡng chấp nhận (SLO); áp dụng exponential backoff và graceful degradation; đo MTTD/MTTR qua diễn tập sự cố.</div>
+        <div><strong>Công cụ &amp; Hạ tầng:</strong> <code>prom-client</code>, Prometheus, Grafana, Docker Compose, <code>grafana/k6</code>, UptimeRobot, Vercel Serverless, MongoDB Atlas</div>
+        <div><strong>Status Page (UptimeRobot):</strong> <code>[Điền URL Status Page công khai sau khi tạo]</code></div>
+      </div>
+
+      <h3 id="sec6-1">6.1. Health check phản ánh phụ thuộc, exponential backoff và graceful degradation</h3>
+      <p>
+        Để hệ thống giám sát bên ngoài và bộ cân bằng tải nhận biết chính xác tình trạng sẵn sàng của dịch vụ, điểm kiểm tra sức khỏe <code>GET /health</code> được bổ sung trong <code>src/app.js</code> (đặt trước <code>app.use('/notes', ...)</code> để không bị chặn bởi middleware xác thực JWT). Route kiểm tra <code>mongoose.connection.readyState === 1</code>: trả về HTTP <strong>200</strong> (<code>{ status: 'ok', db: 'up', ... }</code>) khi kết nối MongoDB Atlas thông suốt và HTTP <strong>503 Service Unavailable</strong> (<code>{ status: 'degraded', db: 'down', ... }</code>) khi mất kết nối cơ sở dữ liệu.
+      </p>
+      <p>
+        Ở tầng kết nối dữ liệu (<code>src/db.js</code>), hàm <code>connectDB(uri, retries = 5)</code> áp dụng cơ chế <strong>thử lại có lùi thời gian theo hàm mũ (exponential backoff)</strong> với công thức <code>500 * 2 ** attempt</code> ms (lần lượt chờ 1 s, 2 s, 4 s, 8 s) và ngưỡng <code>serverSelectionTimeoutMS: 5000</code> để vượt qua các nhiễu mạng thoáng qua khi khởi động máy chủ liên tục (<code>src/server.js</code>). Ngược lại, tại điểm vào serverless <code>api/index.js</code>, ứng dụng áp dụng <strong>suy giảm có kiểm soát (graceful degradation)</strong>: chỉ thử kết nối 1 lần (<code>connectDB(uri, 1)</code>) do giới hạn thời gian thực thi của hàm serverless, bắt lỗi mà không ném ngoại lệ ra ngoài để Express vẫn tiếp nhận yêu cầu và trả về HTTP 503 ở <code>/health</code> thay vì sập toàn bộ hàm (HTTP 500/502).
+      </p>
+
+      <h3 id="sec6-2">6.2. Thu thập số đo Prometheus và trực quan hóa trên Grafana</h3>
+      <p>
+        Thư viện <code>prom-client</code> được tích hợp trong <code>src/metrics.js</code> để thu thập cả số đo tài nguyên tiến trình Node.js mặc định (CPU, bộ nhớ, event loop) lẫn biểu đồ phân phối thời gian xử lý yêu cầu HTTP (<code>http_request_duration_seconds</code>) gắn nhãn <code>method</code>, <code>route</code>, <code>status</code> với các ngưỡng bucket <code>[0.05, 0.1, 0.25, 0.5, 1, 2, 5]</code> giây. Middleware <code>metricsMiddleware</code> được gắn ngay sau <code>helmet()</code>, còn endpoint <code>GET /metrics</code> chỉ được mở khi <code>ENABLE_METRICS === 'true'</code> (bật trong <code>docker-compose.yml</code> cho cụm Prometheus nội bộ và tắt trên Vercel để tránh lộ thông số nội bộ).
+      </p>
+
+      <table>
+        <caption>Bảng 10. Cấu hình 4 panel giám sát trên Grafana theo các tín hiệu vàng (Golden Signals)</caption>
+        <thead>
+          <tr>
+            <th style="width: 28%;">Panel Grafana</th>
+            <th style="width: 20%;">Tín hiệu</th>
+            <th style="width: 52%;">Truy vấn PromQL</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Lưu lượng theo route (req/s)</strong></td>
+            <td>Traffic</td>
+            <td><code>sum(rate(http_request_duration_seconds_count[1m])) by (route)</code></td>
+          </tr>
+          <tr>
+            <td><strong>Độ trễ p95 (giây)</strong></td>
+            <td>Latency</td>
+            <td><code>histogram_quantile(0.95, sum(rate(http_request_duration_seconds_bucket[1m])) by (le))</code></td>
+          </tr>
+          <tr>
+            <td><strong>Tỉ lệ lỗi 5xx</strong></td>
+            <td>Errors</td>
+            <td><code>sum(rate(http_request_duration_seconds_count{status=~"5.."}[1m])) / sum(rate(http_request_duration_seconds_count[1m]))</code></td>
+          </tr>
+          <tr>
+            <td><strong>Bộ nhớ tiến trình (byte)</strong></td>
+            <td>Saturation</td>
+            <td><code>process_resident_memory_bytes</code></td>
+          </tr>
+        </tbody>
+      </table>
+
+      <h3 id="sec6-3">6.3. Kiểm thử tải với k6 và Báo cáo SLO</h3>
+      <p>
+        Kịch bản kiểm thử tải <code>monitoring/load.js</code> mô phỏng tối đa 10 người dùng ảo (VU) trong tổng thời gian 70 giây (tăng tải 20 s → giữ ổn định 40 s → hạ tải 10 s), mỗi VU gửi khoảng 1 yêu cầu <code>GET /notes</code> mỗi giây kèm JWT hợp lệ nhằm giữ lưu lượng dưới giới hạn 100 thao tác/giây của cụm MongoDB Atlas M0 miễn phí. Ngưỡng chấp nhận SLO được khai báo trực tiếp trong <code>thresholds</code>: độ trễ <code>p(95) &lt; 800 ms</code> và tỉ lệ lỗi <code>http_req_failed &lt; 1%</code>.
+      </p>
+
+      <table>
+        <caption>Bảng 11. Báo cáo SLO so sánh giữa môi trường Docker Compose (Codespace) và Vercel</caption>
+        <thead>
+          <tr>
+            <th style="width: 30%;">Chỉ tiêu</th>
+            <th style="width: 20%;">Mục tiêu SLO</th>
+            <th style="width: 25%;">Compose (Codespace)</th>
+            <th style="width: 25%;">Vercel (Serverless)</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Độ trễ p95 (k6)</strong></td>
+            <td>&lt; 800 ms</td>
+            <td><code>[Điền số liệu k6]</code> ms</td>
+            <td><code>[Điền số liệu k6]</code> ms</td>
+          </tr>
+          <tr>
+            <td><strong>Tỉ lệ lỗi (k6)</strong></td>
+            <td>&lt; 1%</td>
+            <td><code>[Điền số liệu k6]</code> %</td>
+            <td><code>[Điền số liệu k6]</code> %</td>
+          </tr>
+          <tr>
+            <td><strong>Uptime 24 giờ (UptimeRobot)</strong></td>
+            <td>&ge; 99%</td>
+            <td>–</td>
+            <td><code>[Điền số liệu UptimeRobot]</code> %</td>
+          </tr>
+          <tr>
+            <td><strong>MTTD sự cố 2</strong></td>
+            <td>&le; 10 phút</td>
+            <td>–</td>
+            <td><code>[Điền MTTD = T1 - T0]</code> phút</td>
+          </tr>
+          <tr>
+            <td><strong>MTTR sự cố 2</strong></td>
+            <td>&le; 15 phút</td>
+            <td>–</td>
+            <td><code>[Điền MTTR = T2 - T0]</code> phút</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <h3 id="sec6-4">6.4. Giám sát bên ngoài (UptimeRobot) và diễn tập sự cố (MTTD / MTTR)</h3>
+      <p>
+        Hệ thống được cấu hình giám sát từ bên ngoài bằng UptimeRobot (HTTP(s) monitor trỏ tới <code>https://notes-api-2324802010254.vercel.app/health</code>, chu kỳ kiểm tra 5 phút, gửi cảnh báo qua email và công khai Status Page). Hai kịch bản diễn tập sự cố được thực hiện để đo khả năng phát hiện và phục hồi:
+      </p>
+
+      <table>
+        <caption>Bảng 12. Nhật ký thực nghiệm diễn tập sự cố cục bộ và trên đám mây</caption>
+        <thead>
+          <tr>
+            <th style="width: 22%;">Kịch bản sự cố</th>
+            <th style="width: 26%;">Mốc thời gian ghi nhận</th>
+            <th style="width: 52%;">Quan sát hệ thống &amp; Kết quả đo</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Sự cố 1 (Cục bộ)</strong><br><code>docker compose stop api</code></td>
+            <td>
+              Dừng container: <code>[HH:MM:SS]</code><br>
+              Khởi động lại: <code>[HH:MM:SS]</code>
+            </td>
+            <td>Prometheus Targets chuyển trạng thái <code>notes-api</code> từ <code>UP</code> sang <code>DOWN</code>; các panel trên Grafana ngừng vẽ dữ liệu mới. Sau khi chạy <code>docker compose start api</code>, target trở lại <code>UP</code> và số liệu tiếp tục được thu thập.</td>
+          </tr>
+          <tr>
+            <td><strong>Sự cố 2 (Đám mây)</strong><br>Xóa <code>0.0.0.0/0</code> trên Atlas Network Access</td>
+            <td>
+              <code>T0</code> (xóa IP): <code>[HH:MM:SS]</code><br>
+              <code>T1</code> (email cảnh báo): <code>[HH:MM:SS]</code><br>
+              <code>T2</code> (/health về 200): <code>[HH:MM:SS]</code>
+            </td>
+            <td>
+              <strong>MTTD = T1 &minus; T0:</strong> <code>[Điền phút/giây]</code><br>
+              <strong>MTTR = T2 &minus; T0:</strong> <code>[Điền phút/giây]</code><br>
+              <em>Ghi chú:</em> Instance serverless ấm đang giữ kết nối cũ có thể tiếp tục trả <code>200</code> một khoảng ngắn trước khi kết nối bị ngắt hoặc instance mới khởi tạo trả <code>503 degraded</code>.
+            </td>
+          </tr>
+        </tbody>
+      </table>
+
+      <h3 id="sec6-5">6.5. Thảo luận và trả lời câu hỏi phản biện Bài 6</h3>
+      <p>
+        <strong>Câu hỏi 1: Chu kỳ 5 phút của UptimeRobot miễn phí đặt giới hạn dưới nào cho MTTD? Muốn phát hiện trong 1 phút thì phải trả giá gì?</strong>
+      </p>
+      <p>
+        - <em>Giới hạn cho MTTD (Mean Time To Detect):</em> Với chu kỳ thăm dò cố định 5 phút (300 giây) trên gói miễn phí, thời gian phát hiện sự cố phụ thuộc vào thời điểm sự cố xảy ra giữa hai lần kiểm tra. Nếu sự cố xảy ra ngay sau một lần kiểm tra thành công, hệ thống phải đợi gần trọn <strong>5 phút</strong> (xấp xỉ 300 giây ở trường hợp xấu nhất, trung bình 2,5 phút nếu sự cố phân bố đều) mới có lần thăm dò tiếp theo phát hiện lỗi — chưa tính thêm độ trễ xác nhận lại (multi-location recheck) và độ trễ gửi email cảnh báo. Do đó, không thể cam kết MTTD &lt; 5 phút ở trường hợp xấu nhất khi dùng chu kỳ 5 phút.<br>
+        - <em>Cái giá phải trả để phát hiện trong 1 phút:</em><br>
+        1. <em>Chi phí tài chính:</em> Cần nâng cấp lên gói trả phí của UptimeRobot (hoặc dịch vụ giám sát thương mại như Better Stack, Datadog, Pingdom) để mở khóa chu kỳ 60 giây hoặc 30 giây.<br>
+        2. <em>Tăng tải nền và chi phí serverless:</em> Tần suất gọi <code>/health</code> tăng gấp 5 lần (từ 288 lần/ngày lên 1.440 lần/ngày trên mỗi điểm kiểm tra), làm tăng số lượt gọi hàm Vercel, giữ hàm serverless ấm thường xuyên hơn hoặc tiêu tốn hạn mức invocation/băng thông, đồng thời làm nhiễu nhẹ số liệu lưu lượng nền nếu không lọc route <code>/health</code>.<br>
+        3. <em>Nguy cơ cảnh báo giả (False Positives):</em> Khi giảm ngưỡng thời gian phát hiện xuống 1 phút mà không kèm xác minh đa vùng (multi-region confirmation), một lần nhiễu mạng hoặc cold start chậm bất thường có thể kích hoạt báo động giả (alert fatigue).
+      </p>
+      <p>
+        <strong>Câu hỏi 2: Vì sao <code>/health</code> chỉ kiểm tra MongoDB mà không gọi Supabase? Nếu kiểm tra mọi phụ thuộc thì có rủi ro gì?</strong>
+      </p>
+      <p>
+        - <em>Lý do thiết kế:</em> MongoDB Atlas là phụ thuộc <strong>cốt lõi (hard dependency)</strong> — mọi nghiệp vụ xác thực người dùng (<code>/auth</code>) và CRUD ghi chú (<code>/notes</code>) đều không thể hoạt động nếu mất MongoDB. Trong khi đó, Supabase Storage chỉ phục vụ tính năng phụ trợ là tải/xem tệp đính kèm (<code>POST /notes/:id/attachment</code>). Hơn nữa, <code>mongoose.connection.readyState</code> là phép kiểm tra trạng thái kết nối ngay trong bộ nhớ tiến trình (tốn ~0 ms, không phát sinh network call), còn gọi kiểm tra API Supabase từ <code>/health</code> sẽ tạo thêm một yêu cầu mạng bên ngoài mỗi lần UptimeRobot hoặc load balancer thăm dò.<br>
+        - <em>Rủi ro khi kiểm tra mọi phụ thuộc trong <code>/health</code>:</em><br>
+        1. <em>Lan truyền lỗi dây chuyền (Cascading Failure / False Unhealthy):</em> Nếu Supabase Storage gặp sự cố tạm thời hoặc chậm phản hồi, endpoint <code>/health</code> sẽ trả về <code>503</code>. Bộ cân bằng tải hoặc orchestrator (Kubernetes, cloud LB) thấy <code>503</code> sẽ đánh dấu toàn bộ API là "chết" và ngắt lưu lượng hoặc khởi động lại hàng loạt container — khiến cả chức năng đăng nhập và ghi chú vốn vẫn hoạt động bình thường bị sập theo.<br>
+        2. <em>Khuếch đại tải và độ trễ:</em> Mỗi probe định kỳ từ bên ngoài sẽ nhân bản thêm yêu cầu tới tất cả dịch vụ thứ ba, dễ chạm giới hạn rate limit hoặc làm <code>/health</code> tự hết thời gian chờ (timeout). Thực tế sản xuất thường tách <em>liveness</em> (tiến trình còn sống), <em>readiness</em> (chỉ kiểm tra phụ thuộc bắt buộc như DB chính), và báo cáo trạng thái phụ thuộc phụ dưới dạng thông tin bổ sung chứ không hạ mã trạng thái tổng thể xuống 503.
+      </p>
+      <p>
+        <strong>Câu hỏi 3: Thử lại có lùi thời gian (exponential backoff) giúp gì khi Atlas chập chờn, và gây hại gì khi hàng nghìn phiên bản cùng thử lại một lúc? Đề xuất cải tiến.</strong>
+      </p>
+      <p>
+        - <em>Lợi ích khi Atlas chập chờn:</em> Trong cụm MongoDB Atlas Replica Set, khi nút Primary gặp sự cố và cụm đang tiến hành bầu chọn Primary mới (election thường mất vài giây) hoặc khi mạng đám mây bị nghẽn thoáng qua, việc thử lại ngay lập tức liên tiếp sẽ thất bại hàng loạt và làm nghẽn thêm nút đích. Exponential backoff (chờ 1 s → 2 s → 4 s → 8 s) tạo khoảng thời gian "thở" tăng dần để cụm cơ sở dữ liệu kịp hoàn tất quá trình chuyển đổi (failover) và phục hồi trước khi ứng dụng kết nối lại thành công.<br>
+        - <em>Tác hại khi hàng nghìn phiên bản cùng thử lại (Thundering Herd / Retry Storm):</em> Nếu hàng nghìn container hoặc serverless instance cùng mất kết nối tại cùng một thời điểm <code>t0</code> và dùng chung công thức deterministic <code>500 * 2 ** attempt</code>, tất cả các phiên bản sẽ thức dậy và đồng loạt gửi yêu cầu bắt tay TLS/xác thực vào MongoDB Atlas ở đúng các mốc <code>t0 + 1s</code>, <code>t0 + 3s</code>, <code>t0 + 7s</code>... Cơn bão kết nối đồng bộ này tiếp tục đánh sập cụm Atlas đang cố gắng hồi phục (retry storm) và nhanh chóng làm cạn kiệt giới hạn kết nối.<br>
+        - <em>Đề xuất cải tiến:</em><br>
+        1. <strong>Thêm nhiễu ngẫu nhiên (Jitter — Full Jitter hoặc Equal Jitter):</strong> Trộn thêm khoảng trễ ngẫu nhiên vào thời gian chờ, ví dụ <code>const wait = Math.random() * 500 * 2 ** attempt</code>, giúp trải đều các lần thử lại theo thời gian thay vì dồn cục vào một thời điểm.<br>
+        2. <strong>Kết hợp Bộ ngắt mạch (Circuit Breaker):</strong> Khi tỉ lệ lỗi kết nối vượt ngưỡng trong một cửa sổ thời gian, tạm ngưng mở kết nối mới trong vài giây (trạng thái Open) để trả nhanh 503 (fail-fast), bảo vệ cụm Atlas phục hồi rồi mới thử thăm dò lại một kết nối (Half-Open).
       </p>
     </section>
 

@@ -7,7 +7,8 @@
     "start": "node src/server.js",
     "test": "node --test",
     "verify": "node scripts/verify_lab4.js",
-    "verify:lab5": "node scripts/verify_lab5.js"
+    "verify:lab5": "node scripts/verify_lab5.js",
+    "verify:lab6": "node scripts/verify_lab6.js"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.119.1",

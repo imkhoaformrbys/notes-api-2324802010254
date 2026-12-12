@@ -16,7 +16,10 @@ Báo cáo thực hành học phần **Điện toán Đám mây** — TDMU 2026�
 | Báo cáo — Bài 3 | https://imkhoaformrbys.github.io/notes-api-2324802010254/#lab3 |
 | Báo cáo — Bài 4 | https://imkhoaformrbys.github.io/notes-api-2324802010254/#lab4 |
 | Báo cáo — Bài 5 | https://imkhoaformrbys.github.io/notes-api-2324802010254/#lab5 |
-| API Vercel (Bài 5) | https://notes-api-2324802010254.vercel.app |
+| Báo cáo — Bài 6 | https://imkhoaformrbys.github.io/notes-api-2324802010254/#lab6 |
+| API Vercel (Bài 5–6) | https://notes-api-2324802010254.vercel.app |
+| Health check (Bài 6) | https://notes-api-2324802010254.vercel.app/health |
+| Status page (UptimeRobot) | `[Điền URL Status Page công khai của UptimeRobot tại đây]` |
 | GitHub Actions (CI) | https://github.com/imkhoaformrbys/notes-api-2324802010254/actions |
 | Container image (GHCR) | https://github.com/users/imkhoaformrbys/packages/container/package/notes-api |
 | Kho mã nguồn | https://github.com/imkhoaformrbys/notes-api-2324802010254 |
@@ -39,5 +42,8 @@ Khóa API bằng ba lớp phòng thủ: quản lý bí mật qua Codespaces Secr
 
 ### Bài 5 — Triển khai qua các Mô hình Dịch vụ: PaaS, IaaS, SaaS
 Thiết lập kiểm thử tự động không phụ thuộc DB với `node:test` và `supertest`, tích hợp quy trình CI trên GitHub Actions; triển khai ứng dụng lên nền tảng PaaS/Serverless Vercel (`api/index.js`, `vercel.json` vùng Singapore `sin1`) kết nối tái sử dụng tới MongoDB Atlas; đo độ trễ khởi động lạnh (cold start) và hoàn thiện ma trận trách nhiệm chia sẻ giữa IaaS, PaaS/FaaS, DBaaS và SaaS.
+
+### Bài 6 — Giám sát, chịu lỗi và đảm bảo chất lượng dịch vụ
+Gắn "giác quan" cho hệ thống qua endpoint `/health` (trả `200 ok` hoặc `503 degraded` khi mất DB), áp dụng thử lại kết nối có lùi thời gian (exponential backoff) trong `src/db.js` và suy giảm có kiểm soát (graceful degradation) trong `api/index.js`. Thu thập số đo Prometheus (`prom-client`, `/metrics`) và trực quan hóa 4 panel (lưu lượng, độ trễ p95, tỉ lệ lỗi 5xx, bộ nhớ tiến trình) trên Grafana qua `docker-compose.yml`. Kiểm thử tải bằng `k6` (`monitoring/load.js`) so sánh Compose và Vercel theo ngưỡng SLO, kết hợp giám sát uptime bên ngoài bằng UptimeRobot và diễn tập sự cố đo MTTD/MTTR.
 
 ---
