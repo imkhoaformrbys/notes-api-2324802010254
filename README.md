@@ -19,7 +19,7 @@ Báo cáo thực hành học phần **Điện toán Đám mây** — TDMU 2026�
 | Báo cáo — Bài 6 | https://imkhoaformrbys.github.io/notes-api-2324802010254/#lab6 |
 | API Vercel (Bài 5–6) | https://notes-api-2324802010254.vercel.app |
 | Health check (Bài 6) | https://notes-api-2324802010254.vercel.app/health |
-| Status page (UptimeRobot) | `[Điền URL Status Page công khai của UptimeRobot tại đây]` |
+| Status page (UptimeRobot) | https://stats.uptimerobot.com/YKDRvft3yU |
 | GitHub Actions (CI) | https://github.com/imkhoaformrbys/notes-api-2324802010254/actions |
 | Container image (GHCR) | https://github.com/users/imkhoaformrbys/packages/container/package/notes-api |
 | Kho mã nguồn | https://github.com/imkhoaformrbys/notes-api-2324802010254 |

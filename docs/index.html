@@ -1097,7 +1097,7 @@ docs</code></pre>
       <div class="metadata-block">
         <div><strong>Mục tiêu (CELO2.1, 3.2, 5.1):</strong> Thiết kế health check phản ánh đúng trạng thái phụ thuộc; thu thập và trực quan hóa số đo theo 3 tín hiệu (lưu lượng, độ trễ, tỉ lệ lỗi); kiểm thử tải có ngưỡng chấp nhận (SLO); áp dụng exponential backoff và graceful degradation; đo MTTD/MTTR qua diễn tập sự cố.</div>
         <div><strong>Công cụ &amp; Hạ tầng:</strong> <code>prom-client</code>, Prometheus, Grafana, Docker Compose, <code>grafana/k6</code>, UptimeRobot, Vercel Serverless, MongoDB Atlas</div>
-        <div><strong>Status Page (UptimeRobot):</strong> <code>[Điền URL Status Page công khai sau khi tạo]</code></div>
+        <div><strong>Status Page (UptimeRobot):</strong> <a href="https://stats.uptimerobot.com/YKDRvft3yU" target="_blank">https://stats.uptimerobot.com/YKDRvft3yU</a></div>
       </div>
 
       <h3 id="sec6-1">6.1. Health check phản ánh phụ thuộc, exponential backoff và graceful degradation</h3>
@@ -1165,32 +1165,32 @@ docs</code></pre>
           <tr>
             <td><strong>Độ trễ p95 (k6)</strong></td>
             <td>&lt; 800 ms</td>
-            <td><code>[Điền số liệu k6]</code> ms</td>
-            <td><code>[Điền số liệu k6]</code> ms</td>
+            <td><strong>8,86 ms</strong> (Đạt)</td>
+            <td><strong>54,53 ms</strong> (Đạt)</td>
           </tr>
           <tr>
             <td><strong>Tỉ lệ lỗi (k6)</strong></td>
             <td>&lt; 1%</td>
-            <td><code>[Điền số liệu k6]</code> %</td>
-            <td><code>[Điền số liệu k6]</code> %</td>
+            <td><strong>0,00%</strong> (0/556 – Đạt)</td>
+            <td><strong>0,00%</strong> (0/541 – Đạt)</td>
           </tr>
           <tr>
             <td><strong>Uptime 24 giờ (UptimeRobot)</strong></td>
             <td>&ge; 99%</td>
             <td>–</td>
-            <td><code>[Điền số liệu UptimeRobot]</code> %</td>
+            <td><strong>93,04%</strong> <em>(đo ngay sau khi tạo monitor &amp; diễn tập ngắt ~5 phút; tăng dần lên &ge; 99% khi vận hành liên tục đủ 24 giờ)</em></td>
           </tr>
           <tr>
             <td><strong>MTTD sự cố 2</strong></td>
             <td>&le; 10 phút</td>
             <td>–</td>
-            <td><code>[Điền MTTD = T1 - T0]</code> phút</td>
+            <td><strong>~4 phút 58 giây</strong> (Đạt)</td>
           </tr>
           <tr>
             <td><strong>MTTR sự cố 2</strong></td>
             <td>&le; 15 phút</td>
             <td>–</td>
-            <td><code>[Điền MTTR = T2 - T0]</code> phút</td>
+            <td><strong>7 phút 31 giây</strong> (Đạt)</td>
           </tr>
         </tbody>
       </table>
@@ -1213,22 +1213,26 @@ docs</code></pre>
           <tr>
             <td><strong>Sự cố 1 (Cục bộ)</strong><br><code>docker compose stop api</code></td>
             <td>
-              Dừng container: <code>[HH:MM:SS]</code><br>
-              Khởi động lại: <code>[HH:MM:SS]</code>
+              Dừng container: <code>~12:51</code><br>
+              Ghi nhận DOWN: <code>12:52</code><br>
+              Khởi động lại: <code>~12:53</code>
             </td>
-            <td>Prometheus Targets chuyển trạng thái <code>notes-api</code> từ <code>UP</code> sang <code>DOWN</code>; các panel trên Grafana ngừng vẽ dữ liệu mới. Sau khi chạy <code>docker compose start api</code>, target trở lại <code>UP</code> và số liệu tiếp tục được thu thập.</td>
+            <td>Prometheus Targets chuyển trạng thái <code>notes-api</code> từ <code>UP</code> (1/1) sang <code>DOWN</code> (0/1, lỗi <code>lookup api on 127.0.0.11:53: no such host</code>); các panel trên Grafana ngừng vẽ dữ liệu mới ở phần cuối biểu đồ. Sau khi chạy <code>docker compose start api</code>, target trở lại <code>UP</code> và tiếp tục thu thập số liệu.</td>
           </tr>
           <tr>
             <td><strong>Sự cố 2 (Đám mây)</strong><br>Xóa <code>0.0.0.0/0</code> trên Atlas Network Access</td>
             <td>
-              <code>T0</code> (xóa IP): <code>[HH:MM:SS]</code><br>
-              <code>T1</code> (email cảnh báo): <code>[HH:MM:SS]</code><br>
-              <code>T2</code> (/health về 200): <code>[HH:MM:SS]</code>
+              <code>T0</code> (xóa <code>0.0.0.0/0</code>): <code>12:56:02</code><br>
+              Atlas áp dụng xong: <code>12:56:27</code><br>
+              <code>/health</code> báo <code>503</code>: <code>12:56:30</code><br>
+              <code>T1</code> (email cảnh báo): <code>13:01</code><br>
+              Thêm lại <code>0.0.0.0/0</code>: <code>13:03:16</code><br>
+              <code>T2</code> (/health về 200): <code>13:03:33</code>
             </td>
             <td>
-              <strong>MTTD = T1 &minus; T0:</strong> <code>[Điền phút/giây]</code><br>
-              <strong>MTTR = T2 &minus; T0:</strong> <code>[Điền phút/giây]</code><br>
-              <em>Ghi chú:</em> Instance serverless ấm đang giữ kết nối cũ có thể tiếp tục trả <code>200</code> một khoảng ngắn trước khi kết nối bị ngắt hoặc instance mới khởi tạo trả <code>503 degraded</code>.
+              <strong>MTTD = T1 &minus; T0:</strong> <code>13:01 &minus; 12:56:02</code> &approx; <strong>4 phút 58 giây</strong> (&le; 10 phút)<br>
+              <strong>MTTR = T2 &minus; T0:</strong> <code>13:03:33 &minus; 12:56:02</code> = <strong>7 phút 31 giây</strong> (&le; 15 phút)<br>
+              <em>Quan sát:</em> Sau khi Atlas cập nhật quy tắc tường lửa lúc <code>12:56:27</code>, <code>/health</code> chuyển từ <code>200 ok</code> sang <code>503 degraded</code> (<code>db: "down"</code>) lúc <code>12:56:30</code>. UptimeRobot xác nhận từ nhà cung cấp thứ hai và gửi email <code>Monitor is DOWN</code> lúc <code>13:01</code>. Sau khi thêm lại <code>0.0.0.0/0</code> lúc <code>13:03:16</code>, <code>/health</code> phục hồi về <code>200 ok</code> lúc <code>13:03:33</code> và Status Page trở lại xanh (<em>All systems operational</em>) lúc <code>13:06:52</code>.
             </td>
           </tr>
         </tbody>
